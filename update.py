@@ -9,8 +9,6 @@ logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s
 
 UPSTREAM_REPO = 'https://github.com/abhinai2244/Encoding-Bot.git'
 
-UPSTREAM_BRANCH = 'audioswap'
-=======
 UPSTREAM_BRANCH = 'encode'
 
 if UPSTREAM_REPO is not None:

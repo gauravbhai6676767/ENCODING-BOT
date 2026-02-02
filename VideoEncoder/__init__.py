@@ -16,22 +16,23 @@ if os.path.exists('config.env'):
 
 # Variables
 
-api_id = int(getenv("API_ID"))
-api_hash = getenv("API_HASH")
-bot_token = getenv("BOT_TOKEN")
+api_id_env = getenv("API_ID", "0")
+api_id = int(api_id_env) if api_id_env.strip() else 0
+api_hash = getenv("API_HASH", "")
+bot_token = getenv("BOT_TOKEN", "")
 
-database = getenv("MONGO_URI")
-session = getenv("SESSION_NAME")
+database = getenv("MONGO_URI", "")
+session = getenv("SESSION_NAME", "VideoEncoder")
 
-drive_dir = getenv("DRIVE_DIR")
-index = getenv("INDEX_URL")
+drive_dir = getenv("DRIVE_DIR", "VideoEncoder/drive/")
+index = getenv("INDEX_URL", "")
 
-download_dir = getenv("DOWNLOAD_DIR")
-encode_dir = getenv("ENCODE_DIR")
+download_dir = getenv("DOWNLOAD_DIR", "VideoEncoder/downloads/")
+encode_dir = getenv("ENCODE_DIR", "VideoEncoder/encodes/")
 
-owner = list(set(int(x) for x in getenv("OWNER_ID").split()))
-sudo_users = list(set(int(x) for x in getenv("SUDO_USERS").split()))
-everyone = list(set(int(x) for x in getenv("EVERYONE_CHATS").split()))
+owner = list(set(int(x) for x in getenv("OWNER_ID", "").split()))
+sudo_users = list(set(int(x) for x in getenv("SUDO_USERS", "").split()))
+everyone = list(set(int(x) for x in getenv("EVERYONE_CHATS", "").split()))
 all = everyone + sudo_users + owner
 
 try:

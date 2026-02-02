@@ -97,11 +97,18 @@ async def handle_encode(filepath, message, msg, audio_map=None):
 async def handle_extract(archieve):
     # get current directory
     path = os.getcwd()
+    extract_script = os.path.join(path, 'extract')
+    if os.path.exists(extract_script):
+        os.chmod(extract_script, 0o755)
+
     archieve = os.path.join(path, archieve)
-    cmd = [f'./extract', archieve]
+    cmd = [extract_script, archieve]
     rio = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     await rio.communicate()
-    os.remove(archieve)
+    try:
+        os.remove(archieve)
+    except:
+        pass
     return path
 
 

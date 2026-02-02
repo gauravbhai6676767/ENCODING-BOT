@@ -16,18 +16,23 @@ queue_callback_filter = filters.create(
 
 async def get_title(i):
     try:
-        if data[i].video:
-            return data[i].video.file_name
-        elif data[i].document:
-            return data[i].document.file_name
-        else:
-            url = data[i].command[1]
-            return str(unquote_plus(os.path.basename(url)))
+        msg = data[i]
+        if msg.video:
+            return msg.video.file_name
+        elif msg.document:
+            return msg.document.file_name
+        elif msg.text:
+            # Handle commands with URLs
+            parts = msg.text.split()
+            if len(parts) > 1:
+                return str(unquote_plus(os.path.basename(parts[1])))
+            return "Text Message"
+        return "Unknown"
     except:
         return None
 
 
-def map(pos):
+def queue_buttons(pos):
     if pos == 0:
         if len(data) > 1:
             button = [[InlineKeyboardButton(
@@ -36,17 +41,16 @@ def map(pos):
             button = [[InlineKeyboardButton(
                 text='No Other Task', callback_data="queue+-1")]]
     else:
-        try:
-            if data[pos+1]:
-                button = [
-                    [
-                        InlineKeyboardButton(
-                            text='Previous', callback_data=f"queue+{pos-1}"),
-                        InlineKeyboardButton(
-                            text='Next', callback_data=f"queue+{pos+1}")
-                    ],
-                ]
-        except Exception as e:
+        if pos + 1 < len(data):
+            button = [
+                [
+                    InlineKeyboardButton(
+                        text='Previous', callback_data=f"queue+{pos-1}"),
+                    InlineKeyboardButton(
+                        text='Next', callback_data=f"queue+{pos+1}")
+                ],
+            ]
+        else:
             button = [
                 [
                     InlineKeyboardButton(
@@ -57,16 +61,19 @@ def map(pos):
 
 
 async def queue_answer(app, callback_query):
-    chatid = callback_query.from_user.id
-    messageid = callback_query.message.id
     pos = int(callback_query.data.split('+')[1])
     if pos == -1:
         await callback_query.answer("no task", show_alert=True)
         return
+
+    if pos >= len(data):
+        await callback_query.answer("Task no longer in queue", show_alert=True)
+        return
+
     taskpos = pos+1
     size = len(data)
     tasktitle = await get_title(pos)
-    await callback_query.edit_message_text(f"<b>{taskpos} of {size}</b>:\n\n{tasktitle}", reply_markup=InlineKeyboardMarkup(map(pos)))
+    await callback_query.edit_message_text(f"<b>{taskpos} of {size}</b>:\n\n{tasktitle}", reply_markup=InlineKeyboardMarkup(queue_buttons(pos)))
 
 
 @Client.on_message(filters.command(['queue']))
@@ -75,17 +82,15 @@ async def queue_message(app, message):
     if not c:
         return
     await AddUserToDatabase(app, message)
-    msg = await message.reply_text("Wait Checking...")
     size = len(data)
     if size >= 1:
-        for i in range(1, size):
-            pos = i-1
-            taskpos = i
-            tasktitle = await get_title(pos)
-            await msg.edit(
-                text=f"<b>{taskpos} of {size}</b>:\n\n{tasktitle}", reply_markup=InlineKeyboardMarkup(map(0)))
+        tasktitle = await get_title(0)
+        await message.reply_text(
+            text=f"<b>1 of {size}</b>:\n\n{tasktitle}",
+            reply_markup=InlineKeyboardMarkup(queue_buttons(0))
+        )
     else:
-        await msg.edit('🥱 No Active Encodes.')
+        await message.reply_text('🥱 No Active Encodes.')
 
 
 @Client.on_message(filters.command('clear'))
