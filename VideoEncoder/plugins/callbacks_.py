@@ -322,7 +322,9 @@ async def callback_handlers(bot: Client, cb: CallbackQuery):
                     statusMsg['running'] = False
                     f.seek(0)
                     json.dump(statusMsg, f, indent=2)
-                    os.remove('VideoEncoder/utils/extras/downloads/process.txt')
+                    process_file = os.path.join(download_dir, 'process.txt')
+                    if os.path.exists(process_file):
+                        os.remove(process_file)
                     try:
                         await cb.message.edit_text("🚦🚦 Process Cancelled 🚦🚦")
                         chat_id = log

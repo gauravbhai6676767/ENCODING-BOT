@@ -1,5 +1,4 @@
 
-
 from subprocess import run as srun
 import logging
 from os import path as ospath
@@ -11,9 +10,6 @@ logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s
                     level=logging.INFO)
 
 UPSTREAM_REPO = 'https://github.com/abhinai2244/Encoding-Bot.git'
-
-UPSTREAM_BRANCH = 'audioswap'
-=======
 UPSTREAM_BRANCH = 'encode'
 
 if UPSTREAM_REPO is not None:
@@ -29,8 +25,8 @@ if UPSTREAM_REPO is not None:
 
     if update.returncode == 0:
         logging.info('Successfully updated with latest commit from UPSTREAM_REPO')
-        osexecl(executable, executable, "-m", "VideoEncoder")
     else:
         logging.error('Something went wrong while updating, check UPSTREAM_REPO if valid or not!')
 
+# Restart the bot
 osexecl(executable, executable, "-m", "VideoEncoder")

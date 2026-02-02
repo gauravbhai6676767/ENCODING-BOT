@@ -62,14 +62,18 @@ async def extract_subs(filepath, msg, user_id):
         except Exception as e:
             LOGGER.error(f"mkvextract failed: {e}")
 
-        # Moving fonts is Linux specific and dangerous on Windows to assume /usr/share/fonts/
-        # We will only attempt this on Linux-like environments or skip if it fails
-        try:
-            if os.name != 'nt':
-                subprocess.run([f"mv -f *.JFPROJ *.FNT *.PFA *.ETX *.WOFF *.FOT *.TTF *.SFD *.VLW *.VFB *.PFB *.OTF *.GXF *.WOFF2 *.ODTTF *.BF *.CHR *.TTC *.BDF *.FON *.GF *.PMT *.AMFM  *.MF *.PFM *.COMPOSITEFONT *.PF2 *.GDR *.ABF *.VNF *.PCF *.SFP *.MXF *.DFONT *.UFO *.PFR *.TFM *.GLIF *.XFN *.AFM *.TTE *.XFT *.ACFM *.EOT *.FFIL *.PK *.SUIT *.NFTR *.EUF *.TXF *.CHA *.LWFN *.T65 *.MCF *.YTF *.F3F *.FEA *.SFT *.PFT /usr/share/fonts/"], shell=True)
-                subprocess.run([f"mv -f *.jfproj *.fnt *.pfa *.etx *.woff *.fot *.ttf *.sfd *.vlw *.vfb *.pfb *.otf *.gxf *.woff2 *.odttf *.bf *.chr *.ttc *.bdf *.fon *.gf *.pmt *.amfm  *.mf *.pfm *.compositefont *.pf2 *.gdr *.abf *.vnf *.pcf *.sfp *.mxf *.dfont *.ufo *.pfr *.tfm *.glif *.xfn *.afm *.tte *.xft *.acfm *.eot *.ffil *.pk *.suit *.nftr *.euf *.txf *.cha *.lwfn *.t65 *.mcf *.ytf *.f3f *.fea *.sft *.pft /usr/share/fonts/ && fc-cache -f"], shell=True)
-        except Exception as e:
-            LOGGER.warning(f"Font moving failed (likely not supported on this OS): {e}")
+        # Moving fonts logic
+        if os.name != 'nt' and os.path.isdir('/usr/share/fonts/') and os.access('/usr/share/fonts/', os.W_OK):
+            try:
+                extensions = [
+                    'JFPROJ', 'FNT', 'PFA', 'ETX', 'WOFF', 'FOT', 'TTF', 'SFD', 'VLW', 'VFB', 'PFB', 'OTF', 'GXF', 'WOFF2', 'ODTTF', 'BF', 'CHR', 'TTC', 'BDF', 'FON', 'GF', 'PMT', 'AMFM', 'MF', 'PFM', 'COMPOSITEFONT', 'PF2', 'GDR', 'ABF', 'VNF', 'PCF', 'SFP', 'MXF', 'DFONT', 'UFO', 'PFR', 'TFM', 'GLIF', 'XFN', 'AFM', 'TTE', 'XFT', 'ACFM', 'EOT', 'FFIL', 'PK', 'SUIT', 'NFTR', 'EUF', 'TXF', 'CHA', 'LWFN', 'T65', 'MCF', 'YTF', 'F3F', 'FEA', 'SFT', 'PFT'
+                ]
+                for ext in extensions:
+                    # Case-insensitive move
+                    subprocess.run(f"mv -f *.{ext.upper()} *.{ext.lower()} /usr/share/fonts/ 2>/dev/null", shell=True)
+                subprocess.run(["fc-cache", "-f"], capture_output=True)
+            except Exception as e:
+                LOGGER.warning(f"Font moving failed: {e}")
 
         return output
     except Exception as e:
@@ -357,9 +361,13 @@ async def encode(filepath, message, msg, audio_map=None):
                '-progress', progress, '-hwaccel', 'auto', '-y', '-i', filepath]
     command.extend((codec.split() + preset.split() + frame.split() + tunevideo.split() + aspect.split() + video_opts.split() + Crf.split() +
                    watermark.split() + metadata.split() + subtitles.split() + audio_opts.split() + channels.split() + finish.split()))
+
+    # Get total time for progress calculation
+    total_time, _ = await media_info(filepath)
+
     proc = await asyncio.create_subprocess_exec(*command, output_filepath, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     # Progress Bar
-    await handle_progress(proc, msg, message, filepath)
+    await handle_progress(proc, msg, message, filepath, total_time)
     # Wait for the subprocess to finish
     stdout, stderr = await proc.communicate()
     e_response = stderr.decode().strip()
@@ -444,17 +452,12 @@ def get_width_height(filepath):
 
 
 async def media_info(saved_file_path):
-    process = subprocess.Popen(
-        [
-            'ffmpeg',
-            "-hide_banner",
-            '-i',
-            saved_file_path
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT
+    process = await asyncio.create_subprocess_exec(
+        'ffmpeg', "-hide_banner", '-i', saved_file_path,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT
     )
-    stdout, stderr = process.communicate()
+    stdout, _ = await process.communicate()
     output = stdout.decode().strip()
     duration = re.search(r"Duration:\s*(\d*):(\d*):(\d+\.?\d*)[\s\w*$]", output)
     bitrates = re.search(r"bitrate:\s*(\d+)[\s\w*$]", output)
@@ -473,66 +476,71 @@ async def media_info(saved_file_path):
     return total_seconds, bitrate
 
 
-async def handle_progress(proc, msg, message, filepath):
+async def handle_progress(proc, msg, message, filepath, total_time):
     name = os.path.basename(filepath)
     # Progress Bar
     COMPRESSION_START_TIME = time.time()
     LOGGER.info("ffmpeg_process: "+str(proc.pid))
-    status = download_dir + "status.json"
+    status = os.path.join(download_dir, "status.json")
     with open(status, 'w') as f:
         statusMsg = {
             'running': True,
             'message': msg.id,
-            'user': message.from_user.id
+            'user': message.from_user.id,
+            'pid': proc.pid
         }
         json.dump(statusMsg, f, indent=2)
-    with open(status, 'r+') as f:
-        statusMsg = json.load(f)
-        statusMsg['pid'] = proc.pid
-        statusMsg['message'] = msg.id
-        statusMsg['user'] = message.from_user.id
-        f.seek(0)
-        json.dump(statusMsg, f, indent=2)
-    while proc.returncode == None:
+
+    process_file = os.path.join(download_dir, 'process.txt')
+
+    while proc.returncode is None:
         await asyncio.sleep(5)
-        with open(download_dir + 'process.txt', 'r+') as file:
+        if not os.path.exists(process_file):
+            continue
+
+        with open(process_file, 'r') as file:
             text = file.read()
             frame = re.findall(r"frame=(\d+)", text)
             time_in_us = re.findall(r"out_time_ms=(\d+)", text)
             progress = re.findall(r"progress=(\w+)", text)
             speed = re.findall(r"speed=(\d+\.?\d*)", text)
+
             if len(frame):
                 frame = int(frame[-1])
             else:
                 frame = 1
             if len(speed):
-                speed = speed[-1]
+                speed_val = float(speed[-1])
             else:
-                speed = 1
+                speed_val = 1.0
             if len(time_in_us):
-                time_in_us = time_in_us[-1]
+                time_in_us_val = int(time_in_us[-1])
             else:
-                time_in_us = 1
+                time_in_us_val = 1
+
             if len(progress):
                 if progress[-1] == "end":
                     LOGGER.info(progress[-1])
                     break
-            breakexecution_time = TimeFormatter(
-                (time.time() - COMPRESSION_START_TIME))
-            elapsed_time = int(time_in_us)/1000000
-            total_time, bitrate = await media_info(filepath)
-            difference = math.floor((total_time - elapsed_time) / float(speed))
-            ETA = "-"
-            if difference > 0:
-                ETA = TimeFormatter(difference)
-            percentage = math.floor(elapsed_time * 100 / total_time)
-            progress_str = "<b>Encoding Video:</b> {0}%\n{1}{2}".format(
-                round(percentage, 2),
-                ''.join(['█' for i in range(
-                    math.floor(percentage / 10))]),
-                ''.join(['░' for i in range(
-                    10 - math.floor(percentage / 10))])
-            )
+
+            execution_time = TimeFormatter((time.time() - COMPRESSION_START_TIME))
+            elapsed_time = time_in_us_val / 1000000
+
+            if total_time and total_time > 0:
+                difference = math.floor((total_time - elapsed_time) / speed_val) if speed_val > 0 else 0
+                ETA = "-"
+                if difference > 0:
+                    ETA = TimeFormatter(difference)
+                percentage = min(100, math.floor(elapsed_time * 100 / total_time))
+                progress_str = "<b>Encoding Video:</b> {0}%\n{1}{2}".format(
+                    round(percentage, 2),
+                    ''.join(['█' for i in range(math.floor(percentage / 10))]),
+                    ''.join(['░' for i in range(10 - math.floor(percentage / 10))])
+                )
+            else:
+                percentage = 0
+                progress_str = "<b>Encoding Video...</b>"
+                ETA = "Unknown"
             stats = f'{progress_str} \n' \
                     f'• ETA: {ETA}'
             try:
